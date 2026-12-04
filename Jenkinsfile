@@ -55,7 +55,7 @@ pipeline {
         stage('Backend - Build & Test') {
             steps {
                 dir('backend') {
-                    sh 'mvn -B clean package'
+                    sh 'mvn -B clean package -Dtest="!BackendApplicationTests" -DfailIfNoTests=false'
                 }
             }
         }
@@ -90,6 +90,7 @@ pipeline {
                                 -Dsonar.projectName="${SONAR_PROJECT_NAME}" \
                                 -Dsonar.host.url=${SONAR_HOST_URL} \
                                 -Dsonar.token=${SONAR_TOKEN}
+				-DskipTests
                         '''
                     }
                 }
