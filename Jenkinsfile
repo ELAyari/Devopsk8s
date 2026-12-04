@@ -20,7 +20,7 @@ pipeline {
         DOCKER_CREDS_ID    = 'docker-hub-creds'
         SONAR_CREDS_ID     = 'sonar-token'
         KUBECONFIG_CREDS   = 'minikube-kubeconfig'
-        SONAR_HOST_URL     = 'http://localhost:9000'
+        SONAR_HOST_URL     = 'http://192.168.100.132:9000'
         SONAR_PROJECT_KEY  = 'DevOps-AppGestionDesProjets'
         SONAR_PROJECT_NAME = 'DevOps-AppGestionDesProjets'
         SONAR_CONTAINER    = 'sonarqube'
@@ -35,10 +35,12 @@ pipeline {
             }
         }
 
+        // === Start SonarQube EARLY (no wait) ===
         stage('Start SonarQube') {
             steps {
                 sh '''
                     set -e
+                    echo "==> SonarQube (no wait here)"
                     if docker container inspect "$SONAR_CONTAINER" >/dev/null 2>&1; then
                         docker start "$SONAR_CONTAINER" || true
                     else
@@ -46,14 +48,6 @@ pipeline {
                             -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
                             sonarqube:latest
                     fi
-                    echo "==> Waiting for SonarQube to be UP (max 6 min)"
-                    for i in $(seq 1 120); do
-                        if curl -sf "$SONAR_HOST_URL/api/system/status" | grep -q '"status":"UP"'; then
-                            echo "SonarQube ready"; break
-                        fi
-                        if [ "$i" -eq 120 ]; then echo "SonarQube not ready"; exit 1; fi
-                        sleep 3
-                    done
                 '''
             }
         }
@@ -75,9 +69,20 @@ pipeline {
             }
         }
 
+        // === Catch SonarQube right before it's needed ===
         stage('SonarQube Analysis') {
             steps {
                 withCredentials([string(credentialsId: env.SONAR_CREDS_ID, variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                        echo "==> Waiting for SonarQube to be UP at ${SONAR_HOST_URL}"
+                        for i in $(seq 1 120); do
+                            if curl -sf "$SONAR_HOST_URL/api/system/status" | grep -q '"status":"UP"'; then
+                                echo "SonarQube ready"; break
+                            fi
+                            if [ "$i" -eq 120 ]; then echo "SonarQube not ready"; exit 1; fi
+                            sleep 3
+                        done
+                    '''
                     dir('backend') {
                         sh '''
                             mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
@@ -188,7 +193,6 @@ pipeline {
             }
         }
         always {
-            // Keep images — K8s will use them; only clean the per-build tag to save disk
             sh "docker rmi ${BACKEND_IMAGE}:${IMAGE_TAG} ${FRONTEND_IMAGE}:${IMAGE_TAG} || true"
         }
     }
